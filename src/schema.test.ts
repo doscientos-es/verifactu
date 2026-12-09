@@ -40,6 +40,13 @@ describe('AEAT XSD validation', () => {
     })
   })
 
+  it('accepts the XML structure for a fully discounted invoice', () => {
+    const invoice = { ...input, taxAmount: 0, total: 0, vatLines: [{ rate: 21, base: 0, tax: 0 }] }
+    expect(validateVerifactuXsd(buildVerifactuXml(invoice, 'A'.repeat(64), software))).toEqual({
+      valid: true,
+    })
+  })
+
   it('rejects structurally invalid XML even when it is well formed', () => {
     const xml = buildVerifactuXml(input, 'A'.repeat(64), software).replace(
       '<sf:TipoHuella>01</sf:TipoHuella>',
