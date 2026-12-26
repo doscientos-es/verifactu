@@ -1,8 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
 
-import type { ValidationError } from '@richhouse83/xsd-validator'
+import type * as XmlRuntime from 'libxml2-wasm'
 
 export type XsdValidationResult =
   | { valid: true }
@@ -16,87 +14,85 @@ export type XsdValidationResult =
       }>
     }
 
-function schemaFile(name: string): URL {
-  return new URL(`./schemas/${name}`, import.meta.url)
-}
-
 function readSchema(name: string): string {
-  return readFileSync(schemaFile(name), 'utf8')
+  return readFileSync(new URL(`./schemas/${name}`, import.meta.url), 'utf8')
 }
-
 const suministroInformacion = readSchema('SuministroInformacion.xsd')
 const suministroLr = readSchema('SuministroLR.xsd')
 const xmldsig = readSchema('xmldsig-core-schema.xsd')
-const schemasBaseUrl = fileURLToPath(new URL('./schemas/', import.meta.url))
-const require = createRequire(import.meta.url)
+export const officialVerifactuSchemas = { suministroLr, suministroInformacion, xmldsig } as const
 
-type XsdValidator = (
-  xml: string,
-  xsdSchema: string,
-  xmlParserOptions?: { nonet?: boolean },
-  xsdParserOptions?: { baseUrl?: string; nonet?: boolean },
-) => true | ValidationError[]
-
-/**
- * The XSD validator depends on libxmljs2, a native module. Loading it at the
- * package entry point made QR-only and non-fiscal routes fail when the native
- * binding is unavailable. Require it only at the XSD validation boundary.
- */
-function loadXsdValidator(): XsdValidator {
-  const xsdValidatorModule = require('@richhouse83/xsd-validator') as { default?: unknown }
-  return ((xsdValidatorModule.default as { default?: unknown } | undefined)?.default ??
-    xsdValidatorModule.default ??
-    xsdValidatorModule) as XsdValidator
+// Load WASM only at the validation boundary, preserving synchronous package imports
+// (including CommonJS consumers). Resolve imports exclusively from packaged schemas.
+let runtime: Promise<typeof XmlRuntime> | undefined
+function loadRuntime() {
+  return (runtime ??= import('libxml2-wasm').then((xml) => {
+    xml.xmlRegisterInputProvider(
+      new xml.XmlBufferInputProvider({
+        'SuministroInformacion.xsd': Buffer.from(suministroInformacion),
+        'xmldsig-core-schema.xsd': Buffer.from(xmldsig),
+      }),
+    )
+    return xml
+  }))
 }
 
-/**
- * Validate a Veri*Factu submission against the schemas published by AEAT.
- * The schemas are packaged with the module; no network call is made here.
- */
-export function validateVerifactuXsd(xml: string): XsdValidationResult {
+/** Validate against the packaged official AEAT schemas, without native addons or network access. */
+export async function validateVerifactuXsd(xml: string): Promise<XsdValidationResult> {
   if (typeof xml !== 'string' || xml.length === 0) {
     return {
       valid: false,
       errors: [{ message: 'XML vacío', line: null, column: null, code: null }],
     }
   }
-  try {
-    const result = loadXsdValidator()(
-      xml,
-      suministroLr,
-      { nonet: true },
-      { baseUrl: schemasBaseUrl, nonet: true },
-    )
-    if (result === true) return { valid: true }
-    return { valid: false, errors: result.map(toValidationError) }
-  } catch (error) {
+  // Submission XML has no DTD. Reject declarations before parsing, including external entities.
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) {
     return {
       valid: false,
-      errors: [
-        {
-          message: error instanceof Error ? error.message : String(error),
-          line: null,
-          column: null,
-          code: null,
-        },
-      ],
+      errors: [{ message: 'DTD y entidades no permitidos', line: null, column: null, code: null }],
+    }
+  }
+  try {
+    const { XmlDocument, XsdValidator, ParseOption } = await loadRuntime()
+    const schema = XmlDocument.fromString(suministroLr)
+    try {
+      const validator = XsdValidator.fromDoc(schema)
+      try {
+        const document = XmlDocument.fromString(xml, {
+          option: ParseOption.XML_PARSE_NONET | ParseOption.XML_PARSE_NO_XXE,
+        })
+        try {
+          validator.validate(document)
+        } finally {
+          document.dispose()
+        }
+      } finally {
+        validator.dispose()
+      }
+    } finally {
+      schema.dispose()
+    }
+    return { valid: true }
+  } catch (error) {
+    const details = (error as { details?: Array<{ message: string; line?: number; col?: number }> })
+      ?.details
+    return {
+      valid: false,
+      errors: details?.length
+        ? details.map((detail) => ({
+            message: detail.message,
+            line: detail.line ?? null,
+            column: detail.col ?? null,
+            code: null,
+          }))
+        : [
+            {
+              message: error instanceof Error ? error.message : String(error),
+              line: null,
+              column: null,
+              code: null,
+            },
+          ],
     }
   }
 }
-
-function toValidationError(error: ValidationError) {
-  return {
-    message: error.message,
-    line: error.line,
-    column: error.column ?? null,
-    code: error.code,
-  }
-}
-
-// Keep these exports available to package-level conformance tests and adapters
-// that need to compose the official import graph themselves.
-export const officialVerifactuSchemas = {
-  suministroLr,
-  suministroInformacion,
-  xmldsig,
-} as const

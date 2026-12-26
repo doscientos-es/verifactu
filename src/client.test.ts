@@ -49,7 +49,7 @@ describe('verifactu/client', () => {
     previousIssueDate: null,
   }
 
-  it('buildVerifactuXml includes all mandatory fiscal fields', () => {
+  it('buildVerifactuXml includes all mandatory fiscal fields', async () => {
     const xml = buildVerifactuXml(baseInput, 'deadbeef', mockSoftware)
     expect(xml).toContain('<sf:IDVersion>1.0</sf:IDVersion>')
     expect(xml).toContain('<sf:NIF>B12345678</sf:NIF>')
@@ -68,7 +68,7 @@ describe('verifactu/client', () => {
     expect(xml).toContain('<sf:IdSistemaInformatico>D1</sf:IdSistemaInformatico>')
   })
 
-  it('buildVerifactuXml preserves the canonical critical element order', () => {
+  it('buildVerifactuXml preserves the canonical critical element order', async () => {
     const xml = buildVerifactuXml(baseInput, 'GOLDENHASH', mockSoftware)
     expect(xml.indexOf('<sf:IDVersion>')).toBeLessThan(xml.indexOf('<sf:IDFactura>'))
     expect(xml.indexOf('<sf:IDFactura>')).toBeLessThan(xml.indexOf('<sf:Desglose>'))
@@ -80,10 +80,10 @@ describe('verifactu/client', () => {
     expect(xml).toContain('<sf:Huella>GOLDENHASH</sf:Huella>')
   })
 
-  it('omits a normal prior-rejection flag and orders correction flags per the XSD', () => {
+  it('omits a normal prior-rejection flag and orders correction flags per the XSD', async () => {
     const normal = buildVerifactuXml({ ...baseInput, rechazoPrevio: 'N' }, 'HASH', mockSoftware)
     expect(normal).not.toContain('<sf:RechazoPrevio>')
-    expect(validateVerifactuXsd(normal)).toEqual({ valid: true })
+    expect(await validateVerifactuXsd(normal)).toEqual({ valid: true })
 
     const corrected = buildVerifactuXml(
       { ...baseInput, subsanacion: 'S', rechazoPrevio: 'X' },
@@ -96,10 +96,10 @@ describe('verifactu/client', () => {
     expect(corrected.indexOf('<sf:Subsanacion>')).toBeLessThan(
       corrected.indexOf('<sf:RechazoPrevio>'),
     )
-    expect(validateVerifactuXsd(corrected)).toEqual({ valid: true })
+    expect(await validateVerifactuXsd(corrected)).toEqual({ valid: true })
   })
 
-  it('buildVerifactuXml chains via RegistroAnterior when previousHash + prev invoice ID are set', () => {
+  it('buildVerifactuXml chains via RegistroAnterior when previousHash + prev invoice ID are set', async () => {
     const xml = buildVerifactuXml(
       {
         ...baseInput,
@@ -119,13 +119,13 @@ describe('verifactu/client', () => {
     expect(xml).not.toContain('FacturaAnterior>')
   })
 
-  it('buildVerifactuXml falls back to PrimerRegistro when previousInvoiceNumber is missing', () => {
+  it('buildVerifactuXml falls back to PrimerRegistro when previousInvoiceNumber is missing', async () => {
     // previousHash set but previousInvoiceNumber not → treated as first invoice
     const xml = buildVerifactuXml({ ...baseInput, previousHash: 'abc123' }, 'newhash', mockSoftware)
     expect(xml).toContain('<sf:PrimerRegistro>S</sf:PrimerRegistro>')
   })
 
-  it('uses the SIF producer identity instead of the invoice issuer', () => {
+  it('uses the SIF producer identity instead of the invoice issuer', async () => {
     const xml = buildVerifactuXml(baseInput, 'HASH', {
       ...mockSoftware,
       producerName: 'Software Producer S.L.',
@@ -135,14 +135,14 @@ describe('verifactu/client', () => {
     expect(xml).toContain('<sf:NIF>B99999999</sf:NIF>')
   })
 
-  it('sets Incidencia only for an incident retry', () => {
+  it('sets Incidencia only for an incident retry', async () => {
     const xml = buildVerifactuXml({ ...baseInput, incidence: true }, 'HASH', mockSoftware)
     expect(xml).toContain(
       '<sf:RemisionVoluntaria><sf:Incidencia>S</sf:Incidencia></sf:RemisionVoluntaria>',
     )
   })
 
-  it('buildVerifactuCancellationXml identifies and chains an annulled invoice', () => {
+  it('buildVerifactuCancellationXml identifies and chains an annulled invoice', async () => {
     const xml = buildVerifactuCancellationXml(
       {
         nif: 'B12345678',
@@ -179,7 +179,7 @@ describe('verifactu/client', () => {
     expect(result.response).toMatchObject({ mock: true })
   })
 
-  it('treats a duplicate backed by a correct stored record as an accepted retry', () => {
+  it('treats a duplicate backed by a correct stored record as an accepted retry', async () => {
     const response = parseSoapResponse(`
       <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
         <soapenv:Body><RespuestaRegFactuSistemaFacturacion>
@@ -203,7 +203,7 @@ describe('verifactu/client', () => {
     })
   })
 
-  it('does not revive a duplicate whose stored record is annulled', () => {
+  it('does not revive a duplicate whose stored record is annulled', async () => {
     const response = parseSoapResponse(`
       <Envelope><Body><RespuestaRegFactuSistemaFacturacion>
         <EstadoEnvio>Incorrecto</EstadoEnvio><RespuestaLinea>
@@ -271,12 +271,12 @@ describe('verifactu/client', () => {
     expect(a.hash).toBe(b.hash)
   })
 
-  it('generated XML passes the well-formedness gate', () => {
+  it('generated XML passes the well-formedness gate', async () => {
     const xml = buildVerifactuXml(baseInput, 'deadbeef', mockSoftware)
     expect(validateVerifactuXml(xml)).toEqual({ valid: true })
   })
 
-  it('generated Alta and Anulacion records conform to the bundled AEAT XSDs', () => {
+  it('generated Alta and Anulacion records conform to the bundled AEAT XSDs', async () => {
     const alta = buildVerifactuXml(baseInput, 'A'.repeat(64), mockSoftware)
     const anulacion = buildVerifactuCancellationXml(
       {
@@ -292,11 +292,11 @@ describe('verifactu/client', () => {
       'B'.repeat(64),
       mockSoftware,
     )
-    expect(validateVerifactuXsd(alta)).toEqual({ valid: true })
-    expect(validateVerifactuXsd(anulacion)).toEqual({ valid: true })
+    expect(await validateVerifactuXsd(alta)).toEqual({ valid: true })
+    expect(await validateVerifactuXsd(anulacion)).toEqual({ valid: true })
   })
 
-  it('validateVerifactuXml flags malformed XML with a message', () => {
+  it('validateVerifactuXml flags malformed XML with a message', async () => {
     const result = validateVerifactuXml('<sum:Foo><sum:Bar></sum:Foo>')
     expect(result.valid).toBe(false)
     if (!result.valid) expect(result.message).toBeTruthy()
@@ -346,7 +346,7 @@ describe('verifactu/facade', () => {
     expect(result.status).toBe('accepted')
   })
 
-  it("buildQrUrl uses the bound config's environment/appUrl", () => {
+  it("buildQrUrl uses the bound config's environment/appUrl", async () => {
     const client = createVerifactuClient(mockConfig)
     const url = client.buildQrUrl({
       nif: 'B12345678',
