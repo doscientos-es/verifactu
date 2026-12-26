@@ -627,7 +627,7 @@ async function submitPayloadToVerifactu(
   }
 
   if (config.validateAgainstXsd !== false) {
-    const xsdValidation = validateVerifactuXsd(payload.xml)
+    const xsdValidation = await validateVerifactuXsd(payload.xml)
     if (!xsdValidation.valid) {
       const first = xsdValidation.errors[0]
       logger.error(

@@ -156,3 +156,7 @@ Proteged `main` para exigir CI. El commit de versión se realiza con
 
 [Software propietario](./LICENSE). Que el código sea público no concede permiso
 para usarlo. Solicita autorización previa por escrito a [dev@doscientos.es](mailto:dev@doscientos.es).
+
+### XSD validation runtime
+
+XSD validation uses `libxml2-wasm`, with the official AEAT schema imports resolved from packaged buffers. No native addon or system XML installation is required. `validateVerifactuXsd(xml)` returns a Promise; callers must await it. Package imports remain synchronous for both ESM and CommonJS consumers.

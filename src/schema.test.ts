@@ -34,37 +34,61 @@ const input = {
 }
 
 describe('AEAT XSD validation', () => {
-  it('accepts the generated RegistroAlta', () => {
-    expect(validateVerifactuXsd(buildVerifactuXml(input, 'A'.repeat(64), software))).toEqual({
+  it('rejects empty, malformed and DTD-bearing XML', async () => {
+    for (const xml of [
+      '',
+      '<broken>',
+      '<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><x>&e;</x>',
+    ]) {
+      const result = await validateVerifactuXsd(xml)
+      expect(result.valid).toBe(false)
+      if (!result.valid) expect(result.errors[0]?.message).toBeTruthy()
+    }
+  })
+
+  it('validates concurrent submissions and recovers after failures', async () => {
+    const xml = buildVerifactuXml(input, 'A'.repeat(64), software)
+    const results = await Promise.all(
+      Array.from({ length: 20 }, (_, i) => validateVerifactuXsd(i % 2 ? xml : '<broken>')),
+    )
+    expect(results.map((result) => result.valid)).toEqual(
+      Array.from({ length: 20 }, (_, i) => Boolean(i % 2)),
+    )
+  })
+
+  it('accepts the generated RegistroAlta', async () => {
+    expect(await validateVerifactuXsd(buildVerifactuXml(input, 'A'.repeat(64), software))).toEqual({
       valid: true,
     })
   })
 
-  it('accepts the XML structure for a fully discounted invoice', () => {
+  it('accepts the XML structure for a fully discounted invoice', async () => {
     const invoice = { ...input, taxAmount: 0, total: 0, vatLines: [{ rate: 21, base: 0, tax: 0 }] }
-    expect(validateVerifactuXsd(buildVerifactuXml(invoice, 'A'.repeat(64), software))).toEqual({
+    expect(
+      await validateVerifactuXsd(buildVerifactuXml(invoice, 'A'.repeat(64), software)),
+    ).toEqual({
       valid: true,
     })
   })
 
-  it('rejects structurally invalid XML even when it is well formed', () => {
+  it('rejects structurally invalid XML even when it is well formed', async () => {
     const xml = buildVerifactuXml(input, 'A'.repeat(64), software).replace(
       '<sf:TipoHuella>01</sf:TipoHuella>',
       '<sf:TipoHuella>99</sf:TipoHuella>',
     )
-    const result = validateVerifactuXsd(xml)
+    const result = await validateVerifactuXsd(xml)
     expect(result.valid).toBe(false)
   })
 
-  it('rejects the old invalid Incidencia placement', () => {
+  it('rejects the old invalid Incidencia placement', async () => {
     const xml = buildVerifactuXml({ ...input, incidence: true }, 'A'.repeat(64), software).replace(
       '<sf:RemisionVoluntaria><sf:Incidencia>S</sf:Incidencia></sf:RemisionVoluntaria>',
       '<sf:Incidencia>S</sf:Incidencia>',
     )
-    expect(validateVerifactuXsd(xml).valid).toBe(false)
+    expect((await validateVerifactuXsd(xml)).valid).toBe(false)
   })
 
-  it('accepts a rectificative RegistroAlta with its references', () => {
+  it('accepts a rectificative RegistroAlta with its references', async () => {
     const xml = buildVerifactuXml(
       {
         ...input,
@@ -78,6 +102,6 @@ describe('AEAT XSD validation', () => {
       'A'.repeat(64),
       software,
     )
-    expect(validateVerifactuXsd(xml)).toEqual({ valid: true })
+    expect(await validateVerifactuXsd(xml)).toEqual({ valid: true })
   })
 })
