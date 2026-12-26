@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
 
+import type * as XmlRuntime from 'libxml2-wasm'
+
 export type XsdValidationResult =
   | { valid: true }
   | {
@@ -22,7 +24,7 @@ export const officialVerifactuSchemas = { suministroLr, suministroInformacion, x
 
 // Load WASM only at the validation boundary, preserving synchronous package imports
 // (including CommonJS consumers). Resolve imports exclusively from packaged schemas.
-let runtime: Promise<typeof import('libxml2-wasm')> | undefined
+let runtime: Promise<typeof XmlRuntime> | undefined
 function loadRuntime() {
   return (runtime ??= import('libxml2-wasm').then((xml) => {
     xml.xmlRegisterInputProvider(
