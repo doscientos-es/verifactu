@@ -1,4 +1,4 @@
-import { defineConfig } from 'tsup'
+import { defineConfig } from 'tsdown'
 
 export default defineConfig({
   entry: {
@@ -11,11 +11,11 @@ export default defineConfig({
   target: 'node20',
   platform: 'node',
   dts: true,
+  fixedExtension: false,
   sourcemap: true,
   clean: true,
-  treeshake: true,
   shims: true,
-  outExtension({ format }) {
+  outExtensions({ format }) {
     return { js: format === 'cjs' ? '.cjs' : '.js' }
   },
 })
